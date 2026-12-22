@@ -189,4 +189,4 @@ pacman_log = "/var/log/pacman.log"
 
 ## 许可证
 
-MIT
+[MIT + NO CLAUDE（MITNC-1.0）](LICENSE) — 对除 Anthropic, PBC 及其关联方之外的所有人提供 MIT 风格授权。

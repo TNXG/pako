@@ -189,4 +189,4 @@ Command-line flags always override environment variables (`PAKO_BACKEND`, `PAKO_
 
 ## License
 
-MIT
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) — MIT-style terms for everyone except Anthropic, PBC and its affiliates.

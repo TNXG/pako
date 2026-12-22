@@ -3,7 +3,7 @@ name = "pako"
 version = "0.1.0"
 edition = "2021"
 description = "A modern, intuitive CLI wrapper for paru, yay, and pacman on Arch Linux"
-license = "MIT"
+license = "LicenseRef-MITNC-1.0"
 
 [dependencies]
 clap = { version = "=4.6.10", features = ["derive", "env"] }
