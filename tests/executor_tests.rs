@@ -32,6 +32,7 @@ fn global(dry_run: bool, verbose: bool) -> GlobalArgs {
         quiet: false,
         verbose,
         yes: false,
+        no_hooks: false,
     }
 }
 

@@ -1,7 +1,9 @@
 //! Command-line interface definitions for `pako`.
 
 pub mod args;
+pub mod hook_args;
 pub use args::*;
+pub use hook_args::*;
 
 use clap::{Args, Parser, Subcommand};
 
@@ -46,6 +48,10 @@ pub struct GlobalArgs {
     /// Assume yes for prompts.
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
+
+    /// Skip running user Lua hooks for this invocation.
+    #[arg(long, global = true)]
+    pub no_hooks: bool,
 }
 
 /// Available `pako` subcommands.
@@ -116,6 +122,10 @@ pub enum Commands {
 
     /// Pass arguments directly to the underlying backend.
     Raw(RawArgs),
+
+    /// Manage and run user Lua hooks.
+    #[command(visible_alias = "hooks")]
+    Hook(HookArgs),
 
     /// Generate shell completion scripts.
     Completion(CompletionArgs),

@@ -10,6 +10,7 @@ use clap_complete::Shell;
 use pako::cli::Cli;
 use pako::complete::generate_completion;
 use pako::complete::provider;
+use pako::hooks::HookPaths;
 use pako::i18n::help::localize_command;
 use pako::i18n::Locale;
 
@@ -196,14 +197,47 @@ fn complete_kind_supports_static_kinds_and_rejects_unknown_kinds() {
     assert_eq!(provider::complete_kind("lang", ""), vec!["auto", "en", "zh"]);
 
     let subcommands = provider::complete_kind("subcommands", "");
-    for expected in ["add", "upgrade", "sync", "completion", "store"] {
+    for expected in ["add", "upgrade", "sync", "completion", "store", "hook"] {
         assert!(subcommands.iter().any(|item| item == expected), "missing {expected}");
     }
-    assert_eq!(subcommands.len(), 20);
+    assert_eq!(subcommands.len(), 21);
     assert!(!subcommands.iter().any(|item| item == "__complete"));
 
     assert_eq!(provider::complete_kind("store-subcommands", ""), vec!["prune", "status"]);
+    assert_eq!(
+        provider::complete_kind("hook-subcommands", ""),
+        vec!["list", "check", "run", "init"]
+    );
     assert!(provider::complete_kind("does-not-exist", "").is_empty());
+}
+
+#[test]
+fn complete_kind_supports_hook_events() {
+    assert_eq!(
+        provider::complete_kind("hook-events", "post_"),
+        vec!["post_upgrade", "post_add", "post_update", "post_remove", "post_prune", "post_sync", "post_raw"]
+    );
+    assert_eq!(provider::complete_kind("hook-events", "").len(), 14);
+}
+
+#[test]
+fn list_hooks_from_paths_reads_priority_and_dir_scripts() {
+    let dir = temp_dir("hooks");
+    let paths = HookPaths {
+        priority_file: dir.join("hooks.lua"),
+        hooks_dir: dir.join("hooks"),
+    };
+    std::fs::create_dir_all(&paths.hooks_dir).unwrap();
+    let hook = |name: &str, event: &str| {
+        format!("pako.hook {{ name = '{name}', on = '{event}', run = function() end }}")
+    };
+    std::fs::write(&paths.priority_file, hook("caelestia-rebuild", "post_upgrade")).unwrap();
+    std::fs::write(paths.hooks_dir.join("10-extra.lua"), hook("extra-hook", "post_add")).unwrap();
+    assert_eq!(
+        provider::list_hooks_from_paths(&paths),
+        vec!["caelestia-rebuild", "extra-hook"]
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -219,6 +253,8 @@ fn zsh_completion_has_dynamic_helpers_and_syntax() {
         "_pako_complete_backend",
         "_pako_complete_lang",
         "_pako_complete_help",
+        "_pako_complete_hooks",
+        "_pako_complete_hook_events",
     ] {
         assert!(zsh.contains(helper), "zsh completion missing {helper}:\n{zsh}");
     }
@@ -232,6 +268,8 @@ fn bash_completion_has_dynamic_wrapper_and_syntax() {
     let bash = completion_for(Shell::Bash);
     assert!(bash.contains("_pako_dynamic"), "bash completion missing _pako_dynamic:\n{bash}");
     assert!(bash.contains("pako __complete"), "bash completion missing dynamic query:\n{bash}");
+    assert!(bash.contains("hook-events"), "bash completion missing hook-events:\n{bash}");
+    assert!(bash.contains("pako __complete hooks"), "bash completion missing hooks query:\n{bash}");
     syntax_check("bash", &bash);
 }
 
@@ -239,10 +277,9 @@ fn bash_completion_has_dynamic_wrapper_and_syntax() {
 fn fish_completion_has_dynamic_rules_and_using_subcommand() {
     let fish = completion_for(Shell::Fish);
     assert!(fish.contains("pako __complete"), "fish completion missing dynamic query:\n{fish}");
-    assert!(
-        fish.contains("__fish_pako_using_subcommand"),
-        "fish completion missing subcommand helper:\n{fish}"
-    );
+    assert!(fish.contains("pako __complete hooks"), "fish completion missing hooks query:\n{fish}");
+    assert!(fish.contains("hook-events"), "fish completion missing hook-events:\n{fish}");
+    assert!(fish.contains("__fish_pako_using_subcommand"), "fish completion missing subcommand helper:\n{fish}");
 }
 
 #[test]

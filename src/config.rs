@@ -16,6 +16,9 @@ pub struct AppConfig {
     pub pacman_log: PathBuf,
     pub lang: String,
     pub state_file: Option<PathBuf>,
+    pub hooks_enabled: bool,
+    pub hooks_file: Option<PathBuf>,
+    pub hooks_dir: Option<PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -29,6 +32,9 @@ impl Default for AppConfig {
             pacman_log: PathBuf::from("/var/log/pacman.log"),
             lang: "auto".to_string(),
             state_file: None,
+            hooks_enabled: true,
+            hooks_file: None,
+            hooks_dir: None,
         }
     }
 }
@@ -44,6 +50,46 @@ impl AppConfig {
         self.state_file
             .clone()
             .or_else(crate::state::SyncState::default_path)
+    }
+
+    /// Path to the priority Lua hooks file, resolving the default when unset.
+    pub fn resolved_hooks_file(&self) -> Option<PathBuf> {
+        self.hooks_file.clone().or_else(|| {
+            dirs::config_dir().map(|d| d.join("pako").join("hooks.lua"))
+        })
+    }
+
+    /// Path to the Lua hooks directory, resolving the default when unset.
+    pub fn resolved_hooks_dir(&self) -> Option<PathBuf> {
+        self.hooks_dir.clone().or_else(|| {
+            dirs::config_dir().map(|d| d.join("pako").join("hooks"))
+        })
+    }
+
+    /// Merge hook-related environment variables and CLI overrides.
+    pub fn merge_hook_overrides(mut self, cli_no_hooks: bool) -> Self {
+        if let Ok(value) = std::env::var("PAKO_HOOKS_FILE") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                self.hooks_file = Some(PathBuf::from(trimmed));
+            }
+        }
+        if let Ok(value) = std::env::var("PAKO_HOOKS_DIR") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                self.hooks_dir = Some(PathBuf::from(trimmed));
+            }
+        }
+        if let Ok(value) = std::env::var("PAKO_NO_HOOKS") {
+            let lowered = value.trim().to_ascii_lowercase();
+            if matches!(lowered.as_str(), "1" | "true" | "yes") {
+                self.hooks_enabled = false;
+            }
+        }
+        if cli_no_hooks {
+            self.hooks_enabled = false;
+        }
+        self
     }
 
     /// Load configuration from the default path, falling back to defaults when absent.

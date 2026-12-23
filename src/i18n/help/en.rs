@@ -19,6 +19,7 @@ pub const EN_HELP: HelpLocale = HelpLocale {
         ("quiet", "Suppress command preview and non-essential output"),
         ("verbose", "Show extra diagnostic details"),
         ("yes", "Pass --noconfirm to the backend (never bypasses the sync guard)"),
+        ("no_hooks", "Skip running user Lua hooks for this invocation"),
     ],
     subcommands: &[
         SubcmdHelp {
@@ -213,6 +214,34 @@ pub const EN_HELP: HelpLocale = HelpLocale {
             path: &["completion"],
             about: "Generate shell completion scripts (bash, zsh, fish, etc.)",
             args: &[("shell", "Target shell for completion script generation")],
+        },
+        SubcmdHelp {
+            path: &["hook"],
+            about: "Manage and run user Lua hooks",
+            args: &[],
+        },
+        SubcmdHelp {
+            path: &["hook", "list"],
+            about: "List loaded Lua hooks and their triggers",
+            args: &[],
+        },
+        SubcmdHelp {
+            path: &["hook", "check"],
+            about: "Scan watch_libs across hooks for missing shared libraries",
+            args: &[("name", "Optional hook name to check (checks all hooks if omitted)")],
+        },
+        SubcmdHelp {
+            path: &["hook", "run"],
+            about: "Manually run a hook by name",
+            args: &[
+                ("name", "Registered hook name to execute"),
+                ("event", "Event name to simulate (default: post_upgrade)"),
+            ],
+        },
+        SubcmdHelp {
+            path: &["hook", "init"],
+            about: "Create a starter ~/.config/pako/hooks.lua file",
+            args: &[("force", "Overwrite existing hooks.lua if it already exists")],
         },
     ],
 };

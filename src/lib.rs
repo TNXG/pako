@@ -5,6 +5,7 @@ pub mod complete;
 pub mod config;
 pub mod error;
 pub mod executor;
+pub mod hooks;
 pub mod i18n;
 pub mod planner;
 pub mod state;
