@@ -17,6 +17,45 @@
 
 ## 安装
 
+### 预编译二进制（推荐）
+
+使用安装脚本安装最新版本：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash
+```
+
+安装指定版本或自定义安装目录：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash -s -- --version v0.1.0 --dir ~/.local/bin
+```
+
+脚本会在安装前校验 `SHA256SUMS`。Arch Linux 用户也可以直接安装预构建的 pacman 包：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash -s -- --pacman
+```
+
+或者下载软件包后手动安装：
+
+```bash
+curl -fLO https://github.com/TNXG/pako/releases/download/v0.1.0/pako-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U pako-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+### mise
+
+使用 [mise](https://mise.jdx.dev/) 安装并跟踪最新 GitHub Release：
+
+```bash
+mise use -g github:TNXG/pako         # 全局安装
+mise use github:TNXG/pako            # 写入当前项目的 mise.toml
+mise use -g github:TNXG/pako@0.1.0   # 固定到指定版本
+```
+
+### 从源码编译
+
 确保已安装 Rust（`cargo`），在项目目录下执行：
 
 ```bash

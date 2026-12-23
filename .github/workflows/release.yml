@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-binary:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          case "${TAG}" in
+            v*) ;;
+            *) echo "Release tag must start with 'v': ${TAG}" >&2; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ "${CARGO_VERSION}" != "${VERSION}" ]; then
+            echo "Cargo.toml version (${CARGO_VERSION}) does not match tag (${TAG})" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package binary archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          NAME="pako-${TAG}-x86_64-unknown-linux-gnu"
+          strip --strip-unneeded target/release/pako
+          mkdir -p "dist/${NAME}"
+          cp target/release/pako LICENSE README.md README.zh-CN.md "dist/${NAME}/"
+          tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
+          rm -rf "dist/${NAME}"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-archive
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  package-pacman:
+    needs: build-binary
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-archive
+          path: dist
+
+      - name: Build pacman package
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed zstd
+          TAG="${{ needs.build-binary.outputs.tag }}"
+          VERSION="${{ needs.build-binary.outputs.version }}"
+          NAME="pako-${TAG}-x86_64-unknown-linux-gnu"
+          ARCHIVE="${NAME}.tar.gz"
+
+          mkdir -p pkgbuild
+          cp "dist/${ARCHIVE}" "pkgbuild/${ARCHIVE}"
+          SHA="$(sha256sum "pkgbuild/${ARCHIVE}" | cut -d' ' -f1)"
+
+          cat > pkgbuild/PKGBUILD <<EOF
+          pkgname=pako
+          pkgver=${VERSION}
+          pkgrel=1
+          pkgdesc="A modern, intuitive CLI wrapper for paru, yay, and pacman on Arch Linux"
+          arch=('x86_64')
+          url="https://github.com/TNXG/pako"
+          license=('custom:MITNC-1.0')
+          depends=('glibc')
+          options=('!strip' '!debug')
+          source=("${ARCHIVE}")
+          sha256sums=('${SHA}')
+
+          package() {
+            cd "\$srcdir/${NAME}"
+            install -Dm755 pako "\$pkgdir/usr/bin/pako"
+            install -Dm644 LICENSE "\$pkgdir/usr/share/licenses/\$pkgname/LICENSE"
+            install -Dm644 README.md "\$pkgdir/usr/share/doc/\$pkgname/README.md"
+            install -Dm644 README.zh-CN.md "\$pkgdir/usr/share/doc/\$pkgname/README.zh-CN.md"
+          }
+          EOF
+
+          useradd -m builder
+          chown -R builder:builder pkgbuild
+          su builder -c "cd '${PWD}/pkgbuild' && PKGEXT='.pkg.tar.zst' makepkg --nodeps --noconfirm"
+
+          cp "pkgbuild/pako-${VERSION}-1-x86_64.pkg.tar.zst" dist/
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacman-package
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    needs: [build-binary, package-pacman]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-archive
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacman-package
+          path: dist
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS
+          sha256sum pako-*.tar.gz pako-*.pkg.tar.zst > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-binary.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/pako-*.tar.gz dist/pako-*.pkg.tar.zst dist/SHA256SUMS --clobber
+          else
+            gh release create "${TAG}" \
+              --title "pako ${TAG}" \
+              --target "${GITHUB_SHA}" \
+              --generate-notes \
+              dist/pako-*.tar.gz dist/pako-*.pkg.tar.zst dist/SHA256SUMS
+          fi
