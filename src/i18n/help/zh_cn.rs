@@ -19,6 +19,7 @@ pub const ZH_CN_HELP: HelpLocale = HelpLocale {
         ("quiet", "静默模式：关闭命令预览等非必要输出"),
         ("verbose", "详细模式：输出额外诊断信息"),
         ("yes", "自动确认：仅向底层传递 --noconfirm（不会绕过 sync 安全围栏）"),
+        ("no_hooks", "本次调用跳过执行用户 Lua 钩子"),
     ],
     subcommands: &[
         SubcmdHelp {
@@ -213,6 +214,34 @@ pub const ZH_CN_HELP: HelpLocale = HelpLocale {
             path: &["completion"],
             about: "生成 Bash / Zsh / Fish 等 Shell 自动补全脚本",
             args: &[("shell", "要生成补全脚本的目标 Shell")],
+        },
+        SubcmdHelp {
+            path: &["hook"],
+            about: "管理并执行用户 Lua 钩子",
+            args: &[],
+        },
+        SubcmdHelp {
+            path: &["hook", "list"],
+            about: "列出已加载的 Lua 钩子及其触发条件",
+            args: &[],
+        },
+        SubcmdHelp {
+            path: &["hook", "check"],
+            about: "扫描各钩子的 watch_libs，检查是否缺少共享库",
+            args: &[("name", "可选：仅检查指定名称的钩子（省略则检查全部）")],
+        },
+        SubcmdHelp {
+            path: &["hook", "run"],
+            about: "按名称手动执行某个钩子",
+            args: &[
+                ("name", "要执行的已注册钩子名称"),
+                ("event", "要模拟的事件名称（默认：post_upgrade）"),
+            ],
+        },
+        SubcmdHelp {
+            path: &["hook", "init"],
+            about: "创建入门用的 ~/.config/pako/hooks.lua 文件",
+            args: &[("force", "若 hooks.lua 已存在则强制覆盖")],
         },
     ],
 };

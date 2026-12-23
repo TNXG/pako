@@ -156,6 +156,7 @@ pub fn command_requires_remote_guard(cmd: &Commands) -> bool {
         | Commands::Prune(_)
         | Commands::Store(_)
         | Commands::Doctor
+        | Commands::Hook(_)
         | Commands::Completion(_)
         | Commands::Complete(_) => false,
     }

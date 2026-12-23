@@ -8,7 +8,9 @@ _pako_complete_update() { if (( ${words[(I)--aur]} )); then _pako_complete_list 
 _pako_complete_info() { if (( ${words[(I)--local]} )); then _pako_complete_list installed; elif (( ${words[(I)--remote]} )); then _pako_complete_list repo; else _pako_complete_list all; fi; }
 _pako_complete_files() { if (( ${words[(I)--remote]} )); then _pako_complete_list repo; else _pako_complete_list installed; fi; }
 _pako_complete_which() { if (( ! ${words[(I)--remote]} )); then _files; fi; }
-_pako_complete_help() { if [[ "${words[CURRENT-1]}" == "store" || "${words[CURRENT-1]}" == "cache" ]]; then _pako_complete_list store-subcommands; else _pako_complete_list subcommands; fi; }
+_pako_complete_help() { local prev="${words[CURRENT-1]}"; if [[ "$prev" == "store" || "$prev" == "cache" ]]; then _pako_complete_list store-subcommands; elif [[ "$prev" == "hook" || "$prev" == "hooks" ]]; then _pako_complete_list hook-subcommands; else _pako_complete_list subcommands; fi; }
+_pako_complete_hooks() { _pako_complete_list hooks; }
+_pako_complete_hook_events() { _pako_complete_list hook-events; }
 _pako_complete_backend() { local -a items=(auto paru yay pacman); compadd -a -- items; }
 _pako_complete_lang() { local -a items=(auto en zh); compadd -a -- items; }
 "#;
@@ -71,6 +73,7 @@ pub fn enhance_zsh(base: &str) -> String {
 
         let mut updated = line
             .replace(":BACKEND:_default'", ":BACKEND:_pako_complete_backend'")
+            .replace(":EVENT:_default'", ":EVENT:_pako_complete_hook_events'")
             .replace(":LANG:_default'", ":LANG:_pako_complete_lang'")
             .replace(":LOG_FILE:_default'", ":LOG_FILE:_files'");
 
@@ -123,6 +126,7 @@ fn zsh_action(cmd: &str, line: &str) -> Option<&'static str> {
         "files" if package => Some(":_pako_complete_files'"),
         "which" | "owner" if line.contains("path") => Some(":_pako_complete_which'"),
         "help" if line.contains("subcommand") => Some(":_pako_complete_help'"),
+        "check" | "run" if line.contains("name") => Some(":_pako_complete_hooks'"),
         _ => None,
     }
 }
@@ -132,6 +136,7 @@ const BASH_DYNAMIC: &str = r#"_pako_dynamic() {
     (( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD-1]}"
     case "$prev" in
         --backend) COMPREPLY=( $(compgen -W "auto paru yay pacman" -- "$cur") ); return 0 ;;
+        --event) COMPREPLY=( $(pako __complete hook-events "$cur" 2>/dev/null) ); return 0 ;;
         --lang) COMPREPLY=( $(compgen -W "auto en zh" -- "$cur") ); return 0 ;;
         --log-file) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
@@ -166,8 +171,23 @@ const BASH_DYNAMIC: &str = r#"_pako_dynamic() {
         which|owner)
             if [[ "$words" != *" --remote "* ]]; then COMPREPLY=( $(compgen -f -- "$cur") ); else COMPREPLY=(); fi
             return 0 ;;
+        hook|hooks)
+            local sub2="" j=1
+            for (( ; j<COMP_CWORD; j++ )); do
+                w="${COMP_WORDS[j]}"
+                [[ "$w" == "hook" || "$w" == "hooks" ]] && { j=$((j+1)); break; }
+            done
+            for (( ; j<COMP_CWORD; j++ )); do
+                case "${COMP_WORDS[j]}" in -*) continue ;; *) sub2="${COMP_WORDS[j]}"; break ;; esac
+            done
+            if [[ "$sub2" == "run" || "$sub2" == "check" ]]; then
+                COMPREPLY=( $(pako __complete hooks "$cur" 2>/dev/null) ); return 0
+            fi
+            _pako "$@"; return 0 ;;
         help)
-            if [[ "$prev" == "store" || "$prev" == "cache" ]]; then kind=store-subcommands; else kind=subcommands; fi
+            if [[ "$prev" == "store" || "$prev" == "cache" ]]; then kind=store-subcommands
+            elif [[ "$prev" == "hook" || "$prev" == "hooks" ]]; then kind=hook-subcommands
+            else kind=subcommands; fi
             COMPREPLY=( $(pako __complete "$kind" "$cur" 2>/dev/null) ); return 0 ;;
         *) _pako "$@"; return 0 ;;
     esac
@@ -232,6 +252,9 @@ complete -c pako -n "__fish_pako_using_subcommand files; and __fish_seen_argumen
 complete -c pako -n "__fish_pako_using_subcommand files; and not __fish_seen_argument -l remote" -f -a '(pako __complete installed (commandline -ct) 2>/dev/null)'
 complete -c pako -n "__fish_pako_using_subcommand which owner; and not __fish_seen_argument -l remote" -F
 complete -c pako -n "__fish_pako_using_subcommand help" -f -a '(pako __complete subcommands (commandline -ct) 2>/dev/null)'
+complete -c pako -n "__fish_pako_using_subcommand hook hooks; and __fish_seen_subcommand_from run check" -f -a '(pako __complete hooks (commandline -ct) 2>/dev/null)'
+complete -c pako -n "__fish_pako_using_subcommand hook hooks; and __fish_seen_subcommand_from run" -l event -r -f -a '(pako __complete hook-events (commandline -ct) 2>/dev/null)'
+complete -c pako -n "__fish_pako_using_subcommand help; and __fish_seen_subcommand_from hook hooks" -f -a '(pako __complete hook-subcommands (commandline -ct) 2>/dev/null)'
 "#;
 
 /// Enhances the clap-generated Fish completion script.

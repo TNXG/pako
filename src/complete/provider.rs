@@ -11,9 +11,16 @@ use std::time::UNIX_EPOCH;
 pub const PACMAN_LOCAL_DIR: &str = "/var/lib/pacman/local";
 pub const PACMAN_SYNC_DIR: &str = "/var/lib/pacman/sync";
 /// All visible top-level subcommands, in CLI declaration order.
-pub const TOP_LEVEL_SUBCOMMANDS: [&str; 20] = [
+pub const TOP_LEVEL_SUBCOMMANDS: [&str; 21] = [
     "add", "remove", "sync", "upgrade", "update", "search", "list", "outdated", "info", "graph",
     "why", "files", "which", "verify", "history", "prune", "store", "doctor", "raw", "completion",
+    "hook",
+];
+/// All hook event names, in CLI declaration order.
+pub const HOOK_EVENTS: [&str; 14] = [
+    "pre_upgrade", "post_upgrade", "pre_add", "post_add", "pre_update", "post_update",
+    "pre_remove", "post_remove", "pre_prune", "post_prune", "pre_sync", "post_sync",
+    "pre_raw", "post_raw",
 ];
 
 /// Extracts the package name from a pacman local database directory name.
@@ -180,6 +187,21 @@ pub fn filter_prefix(items: Vec<String>, prefix: &str) -> Vec<String> {
     items.into_iter().filter(|i| i.to_ascii_lowercase().starts_with(&lowered)).collect()
 }
 
+/// Lists hook names loaded from the given paths.
+pub fn list_hooks_from_paths(paths: &crate::hooks::HookPaths) -> Vec<String> {
+    let engine = crate::hooks::HookEngine::load(paths);
+    engine.specs().iter().map(|s| s.name.clone()).collect()
+}
+
+/// Lists hook names from the resolved configuration paths.
+pub fn list_hooks() -> Vec<String> {
+    let config = crate::config::AppConfig::load().unwrap_or_default().merge_hook_overrides(false);
+    match crate::hooks::HookEngine::discover_paths(&config) {
+        Some(paths) => list_hooks_from_paths(&paths),
+        None => Vec::new(),
+    }
+}
+
 /// Returns completion candidates for a provider kind and prefix.
 pub fn complete_kind(kind: &str, prefix: &str) -> Vec<String> {
     match kind {
@@ -191,6 +213,11 @@ pub fn complete_kind(kind: &str, prefix: &str) -> Vec<String> {
         "lang" => filter_prefix(vec!["auto".into(), "en".into(), "zh".into()], prefix),
         "subcommands" => filter_prefix(TOP_LEVEL_SUBCOMMANDS.iter().map(|s| (*s).to_string()).collect(), prefix),
         "store-subcommands" => filter_prefix(vec!["prune".into(), "status".into()], prefix),
+        "hook-subcommands" => {
+            filter_prefix(vec!["list".into(), "check".into(), "run".into(), "init".into()], prefix)
+        }
+        "hooks" => filter_prefix(list_hooks(), prefix),
+        "hook-events" => filter_prefix(HOOK_EVENTS.iter().map(|s| (*s).to_string()).collect(), prefix),
         _ => Vec::new(),
     }
 }

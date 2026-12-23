@@ -9,9 +9,14 @@ use pako::commands;
 use pako::config::AppConfig;
 use pako::error::Result;
 use pako::executor::Executor;
+use pako::hooks::{self, HookEvent};
 use pako::i18n;
 use pako::planner::{self, PlanContext};
 use pako::state::{self, SyncState};
+
+fn lossy_args(args: &[std::ffi::OsString]) -> Vec<String> {
+    args.iter().map(|s| s.to_string_lossy().into_owned()).collect()
+}
 
 fn print_sync_db_warn() {
     let cat = i18n::catalog();
@@ -104,7 +109,8 @@ fn run() -> Result<i32> {
 
     let config = AppConfig::load()?
         .merge_overrides(cli.global.backend.as_deref(), cli.global.quiet)
-        .merge_lang(cli.global.lang.as_deref());
+        .merge_lang(cli.global.lang.as_deref())
+        .merge_hook_overrides(cli.global.no_hooks);
     let locale = i18n::resolve_locale(
         cli.global.lang.as_deref(),
         pako_lang_env.as_deref(),
@@ -123,6 +129,10 @@ fn run() -> Result<i32> {
 
     if let Commands::History(args) = &cli.command {
         return commands::history::run(args, &config);
+    }
+
+    if let Commands::Hook(args) = &cli.command {
+        return commands::hook::run(args, &config, &cli.global);
     }
 
     let state_path = config.resolved_state_path();
@@ -148,40 +158,55 @@ fn run() -> Result<i32> {
 
     match cli.command {
         Commands::Add(args) => {
-            let plan = planner::plan_add(&args, ctx)?;
-            executor.run_plan(&plan)
+            let names = lossy_args(&args.packages);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreAdd, HookEvent::PostAdd, names, || {
+                let plan = planner::plan_add(&args, ctx)?;
+                executor.run_plan(&plan)
+            })
         }
         Commands::Remove(args) => {
-            let plan = planner::plan_remove(&args, ctx)?;
-            executor.run_plan(&plan)
+            let names = lossy_args(&args.packages);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreRemove, HookEvent::PostRemove, names, || {
+                let plan = planner::plan_remove(&args, ctx)?;
+                executor.run_plan(&plan)
+            })
         }
         Commands::Update(args) => {
-            let plan = planner::plan_update(&args, ctx)?;
-            let code = executor.run_plan(&plan)?;
-            if !cli.global.dry_run && code == 0 && !args.aur {
-                sync_state.mark_upgraded(state::now_unix_secs());
-                save_state(&sync_state, state_path.as_deref())?;
-            }
-            Ok(code)
+            let names = lossy_args(&args.packages);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreUpdate, HookEvent::PostUpdate, names, || {
+                let plan = planner::plan_update(&args, ctx)?;
+                let code = executor.run_plan(&plan)?;
+                if !cli.global.dry_run && code == 0 && !args.aur {
+                    sync_state.mark_upgraded(state::now_unix_secs());
+                    save_state(&sync_state, state_path.as_deref())?;
+                }
+                Ok(code)
+            })
         }
         Commands::Sync(args) => {
-            let plan = planner::plan_sync(&args, ctx)?;
-            let code = executor.run_plan(&plan)?;
-            if !cli.global.dry_run && code == 0 && !args.files {
-                sync_state.mark_synced(state::now_unix_secs());
-                save_state(&sync_state, state_path.as_deref())?;
-                print_sync_db_warn();
-            }
-            Ok(code)
+            let extra = lossy_args(&args.extra);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreSync, HookEvent::PostSync, extra, || {
+                let plan = planner::plan_sync(&args, ctx)?;
+                let code = executor.run_plan(&plan)?;
+                if !cli.global.dry_run && code == 0 && !args.files {
+                    sync_state.mark_synced(state::now_unix_secs());
+                    save_state(&sync_state, state_path.as_deref())?;
+                    print_sync_db_warn();
+                }
+                Ok(code)
+            })
         }
         Commands::Upgrade(args) => {
-            let plan = planner::plan_upgrade(&args, ctx)?;
-            let code = executor.run_plan(&plan)?;
-            if !cli.global.dry_run && code == 0 && !args.aur {
-                sync_state.mark_upgraded(state::now_unix_secs());
-                save_state(&sync_state, state_path.as_deref())?;
-            }
-            Ok(code)
+            let extra = lossy_args(&args.extra);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreUpgrade, HookEvent::PostUpgrade, extra, || {
+                let plan = planner::plan_upgrade(&args, ctx)?;
+                let code = executor.run_plan(&plan)?;
+                if !cli.global.dry_run && code == 0 && !args.aur {
+                    sync_state.mark_upgraded(state::now_unix_secs());
+                    save_state(&sync_state, state_path.as_deref())?;
+                }
+                Ok(code)
+            })
         }
         Commands::Search(args) => {
             let plan = planner::plan_search(&args, ctx)?;
@@ -210,24 +235,32 @@ fn run() -> Result<i32> {
             let plan = planner::plan_verify(&args, ctx)?;
             executor.run_plan(&plan)
         }
-        Commands::Prune(args) => commands::prune::run(&args, &executor, cli.global.yes),
+        Commands::Prune(args) => {
+            let extra = lossy_args(&args.extra);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PrePrune, HookEvent::PostPrune, extra, || {
+                commands::prune::run(&args, &executor, cli.global.yes)
+            })
+        }
         Commands::Store(args) => commands::store::run(&args, &executor, cli.global.yes),
         Commands::Doctor => commands::doctor::run(&executor, &config),
         Commands::Raw(args) => {
-            let plan = planner::plan_raw(&args, ctx)?;
-            let code = executor.run_plan(&plan)?;
-            if !cli.global.dry_run && code == 0 {
-                if planner::raw::is_raw_full_upgrade(&args.args) {
-                    sync_state.mark_upgraded(state::now_unix_secs());
-                    save_state(&sync_state, state_path.as_deref())?;
-                } else if planner::raw::is_raw_db_sync_only(&args.args) {
-                    sync_state.mark_synced(state::now_unix_secs());
-                    save_state(&sync_state, state_path.as_deref())?;
-                    print_sync_db_warn();
+            let raw_args = lossy_args(&args.args);
+            hooks::run_with_hooks(&config, &cli.global, HookEvent::PreRaw, HookEvent::PostRaw, raw_args, || {
+                let plan = planner::plan_raw(&args, ctx)?;
+                let code = executor.run_plan(&plan)?;
+                if !cli.global.dry_run && code == 0 {
+                    if planner::raw::is_raw_full_upgrade(&args.args) {
+                        sync_state.mark_upgraded(state::now_unix_secs());
+                        save_state(&sync_state, state_path.as_deref())?;
+                    } else if planner::raw::is_raw_db_sync_only(&args.args) {
+                        sync_state.mark_synced(state::now_unix_secs());
+                        save_state(&sync_state, state_path.as_deref())?;
+                        print_sync_db_warn();
+                    }
                 }
-            }
-            Ok(code)
+                Ok(code)
+            })
         }
-        Commands::History(_) | Commands::Completion(_) | Commands::Complete(_) => Ok(0),
+        Commands::History(_) | Commands::Hook(_) | Commands::Completion(_) | Commands::Complete(_) => Ok(0),
     }
 }

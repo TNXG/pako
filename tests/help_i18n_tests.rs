@@ -61,6 +61,9 @@ const CASES: &[Case] = &[
     Case { path: &["files"], zh_about: "列出某个软件包包含的文件列表", en_about: "List files owned by a package", zh_arg: "要查看文件列表的软件包名", en_arg: "Package name to inspect" },
     Case { path: &["store"], zh_about: "查看或清理软件包缓存", en_about: "Inspect or clean the package cache", zh_arg: "打印帮助信息", en_arg: "Print help" },
     Case { path: &["store", "prune"], zh_about: "清理软件包缓存", en_about: "Clean cached packages", zh_arg: "使用 paccache 为每个包保留", en_arg: "Keep the N most recent cached versions" },
+    Case { path: &["hook"], zh_about: "管理并执行用户 Lua 钩子", en_about: "Manage and run user Lua hooks", zh_arg: "打印帮助信息", en_arg: "Print help" },
+    Case { path: &["hook", "run"], zh_about: "按名称手动执行某个钩子", en_about: "Manually run a hook by name", zh_arg: "要执行的已注册钩子名称", en_arg: "Registered hook name to execute" },
+    Case { path: &["hook", "init"], zh_about: "创建入门用的 ~/.config/pako/hooks.lua 文件", en_about: "Create a starter ~/.config/pako/hooks.lua file", zh_arg: "若 hooks.lua 已存在则强制覆盖", en_arg: "Overwrite existing hooks.lua if it already exists" },
 ];
 
 #[test]

@@ -11,6 +11,7 @@ use crate::commands::prune::parse_orphans;
 use crate::config::AppConfig;
 use crate::error::Result;
 use crate::executor::Executor;
+use crate::hooks::{check_libs, HookEngine};
 use crate::i18n::{catalog, current, format_msg};
 use crate::planner::{ExecutionPlan, Privilege};
 use crate::state::SyncState;
@@ -122,7 +123,61 @@ pub fn run(executor: &Executor, config: &AppConfig) -> Result<i32> {
         }
     }
 
+    heading(catalog().doctor_sec_hooks);
+    report_hooks(config);
+
     Ok(0)
+}
+
+fn report_hooks(config: &AppConfig) {
+    let cat = catalog();
+    let paths = if config.hooks_enabled {
+        HookEngine::discover_paths(config)
+    } else {
+        None
+    };
+    let Some(paths) = paths else {
+        line(cat.doctor_label_hooks, format!("{} {}", tag_warn(), cat.doctor_hooks_disabled));
+        return;
+    };
+    let engine = HookEngine::load(&paths);
+    line(cat.hook_label_priority_file, paths.priority_file.display());
+    line(cat.hook_label_dir, paths.hooks_dir.display());
+    let count = engine.specs().len().to_string();
+    line(cat.doctor_label_hooks, format_msg(cat.doctor_hooks_loaded, &[("count", &count)]));
+    for err in engine.load_errors() {
+        let path = err.path.display().to_string();
+        println!("  {} {}", tag_warn(), format_msg(cat.hook_load_error, &[("path", &path), ("err", &err.message)]));
+    }
+    let mut libs: Vec<String> = Vec::new();
+    for spec in engine.specs().iter().filter(|s| s.enabled) {
+        for lib in &spec.watch_libs {
+            if !libs.contains(lib) {
+                libs.push(lib.clone());
+            }
+        }
+    }
+    if libs.is_empty() {
+        return;
+    }
+    let broken = check_libs(&libs);
+    if broken.is_empty() {
+        let count = libs.len().to_string();
+        println!("  {} {}", tag_ok(), format_msg(cat.doctor_hooks_libs_ok, &[("count", &count)]));
+        return;
+    }
+    for item in broken {
+        let binary = item.binary.display().to_string();
+        let missing = item.missing.join(", ");
+        println!(
+            "  {} {}",
+            tag_warn(),
+            format_msg(
+                cat.doctor_hooks_libs_broken,
+                &[("binary", &binary), ("missing", &missing)]
+            )
+        );
+    }
 }
 
 fn report_orphans(executor: &Executor) {
