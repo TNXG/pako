@@ -17,6 +17,45 @@ Instead of memorizing cryptic flags like `-Syu`, `-Qdtq`, or `-Rns`, use simple,
 
 ## Installation
 
+### Prebuilt binary (recommended)
+
+Install the latest release with the installer script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash
+```
+
+Install a specific release, or choose the install directory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash -s -- --version v0.1.0 --dir ~/.local/bin
+```
+
+The script verifies `SHA256SUMS` before installing. On Arch Linux you can also install the prebuilt pacman package:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TNXG/pako/main/install.sh | bash -s -- --pacman
+```
+
+Or download the package and install it manually:
+
+```bash
+curl -fLO https://github.com/TNXG/pako/releases/download/v0.1.0/pako-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U pako-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+### mise
+
+Install and track the latest GitHub release with [mise](https://mise.jdx.dev/):
+
+```bash
+mise use -g github:TNXG/pako         # install globally
+mise use github:TNXG/pako            # add to the current project (mise.toml)
+mise use -g github:TNXG/pako@0.1.0   # pin a specific version
+```
+
+### Build from source
+
 Make sure you have Rust (`cargo`) installed, then build from source:
 
 ```bash
