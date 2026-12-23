@@ -12,6 +12,7 @@
 - **透明可控** — 每次执行前都会显示真实的 `paru` / `yay` / `pacman` 命令，也可以加 `-n` / `--dry-run` 只看不跑。
 - **更安全** — 帮你避免在 Arch 上误操作导致的“部分升级（partial upgrade）”。
 - **日常好用** — 查看安装历史、清理孤儿包、查看缓存大小、`pako doctor` 一键体检。
+- **内置 Lua 钩子与 SONAME 守护** — 静态内置 Lua 5.4（不动态依赖系统 `liblua.so`），滚更新或装包后自动检测断链共享库并触发自定义修复/重编脚本。
 - **中英双语** — 内置简体中文和英文界面，默认跟随系统语言自动切换。
 
 ## 安装
@@ -119,9 +120,10 @@ pako history --action removed   # 只看卸载记录
 | `pako prune` | — | 交互式清理孤儿包 |
 | `pako store status` | `cache status` | 查看软件包缓存统计信息 |
 | `pako store prune` | `cache prune` | 清理缓存（`--all` 清空全部，`--keep <N>` 保留最近 N 个版本） |
-| `pako doctor` | — | 检查后端、锁文件、同步状态、孤儿包、更新和辅助工具 |
+| `pako doctor` | — | 检查后端、锁文件、同步状态、孤儿包、更新、辅助工具与 Lua 钩子 / `watch_libs` 健康状态 |
 | `pako raw <参数...>` | — | 原样把原生参数传给底层后端（自动判断是否需要提权） |
 | `pako completion <shell>` | — | 生成 Shell 自动补全脚本（`bash`、`zsh`、`fish` 等） |
+| `pako hook <子命令>` | `hooks` | 管理用户 Lua 钩子：`list` 查看已加载钩子，`check` 用 `watch_libs` 检查缺失共享库，`run <名称> [--event <事件>]`，`init` 生成入门 `hooks.lua`（`-f` 覆盖） |
 
 想临时给底层 `paru`、`yay` 或 `pacman` 多传几个原生参数？放在 `--` 后面就行：
 
@@ -142,10 +144,56 @@ pako raw -- -Qi firefox
 | `-q`, `--quiet` | 静默模式：隐藏命令预览等非必要输出 |
 | `-v`, `--verbose` | 详细模式：显示更多诊断信息 |
 | `-y`, `--yes` | 自动确认：向底层传递 `--noconfirm` |
+| `--no-hooks` | 本次调用跳过执行用户 Lua 钩子（环境变量：`PAKO_NO_HOOKS=1`） |
+
+## 用户 Lua 钩子
+
+`pako` 静态内置了 Lua 5.4（`vendored`，无运行时 `liblua.so` 依赖），可在事务型命令（`add`、`remove`、`update`、`sync`、`upgrade`、`prune`、`raw`）前后自动运行用户脚本。脚本仅放在**两个位置**：
+
+1. `~/.config/pako/hooks.lua` — 最高优先级，最先加载（可用 `hooks_file` 或 `PAKO_HOOKS_FILE` 覆盖）。
+2. `~/.config/pako/hooks/*.lua` — 随后按文件名升序加载（可用 `hooks_dir` 或 `PAKO_HOOKS_DIR` 覆盖）。
+
+这两个目录会自动加入 Lua 的 `package.path`，方便直接 `require(...)` 公共模块；若同名 `name` 重复注册，以高优先级为准。
+
+```bash
+pako hook init                  # 生成带注释的 ~/.config/pako/hooks.lua 模板（-f 强制覆盖）
+pako hook list                  # 查看已加载钩子、优先级、事件与过滤条件
+pako hook check                 # 立即扫描各钩子 watch_libs 是否存在缺失 .so
+pako hook run my-hook --dry-run # 演练指定钩子，不实际执行 pako.exec
+```
+
+### 示例：滚更新后自动检测并重编 SONAME 断链软件
+
+```lua
+-- ~/.config/pako/hooks.lua
+pako.hook({
+  name = "caelestia-rebuild",
+  description = "当共享库 SONAME 变化导致断链时自动重编 Caelestia Shell",
+  on = { "post_upgrade", "post_add", "post_update" },
+  packages = { "protobuf", "abseil-cpp", "qt6-*", "quickshell*" },
+  watch_libs = { "/usr/lib/qt6/qml/Caelestia" }, -- ELF + LC_ALL=C ldd 断链扫描
+  match = "any",                                 -- "any" | "all" | "always"
+  run = function(ctx)
+    if #ctx.broken_libs == 0 and not ctx.has_upgraded("protobuf") then
+      return
+    end
+    local res = pako.exec({ "~/caelestia/update.sh", "--source" })
+    if not res.ok then error("重编失败，退出码: " .. res.code) end
+  end,
+})
+```
+
+### 钩子 API 速查
+
+- **`pako.hook(spec)` 字段**：`name`、`run(ctx)`、`on`（`pre_`/`post_` × `upgrade`/`add`/`update`/`remove`/`prune`/`sync`/`raw`）；可选 `description`、`packages`（按 `/var/log/pacman.log` 增量 diff 做 glob 匹配）、`watch_libs`（扫描文件/目录内 ELF 缺失 `.so`，`pako doctor` 也会同步体检）、`match`（默认 `"any"`，可选 `"all"` / `"always"`）、`on_error`（`pre_*` 默认 `"abort"`，`post_*` 默认 `"warn"`）、`run_on_failure`（默认 `false`）、`enabled`（默认 `true`）。
+- **`ctx` 上下文**：`event`、`command`、`exit_code`、`dry_run`、`yes`、`args`、`installed`（`{name, version}`）、`upgraded`/`downgraded`（`{name, old_version, new_version}`）、`removed`（`{name, version}`）、`changed`（去重包名列表）、`broken_libs`（`{binary, missing}`），以及 glob 查询 `ctx.has_changed/has_upgraded/has_installed/has_removed/has_downgraded(pattern)`。
+- **`pako.*` 内置工具**：`pako.exec(cmd, opts?)`（支持字符串走 `sh -c` 或数组 `{ prog, ... }`；默认直通终端 TTY 并打印命令预览，自动遵循 `--dry-run`，支持 `{ capture, sudo, cwd, env }`，返回 `{ ok, code, stdout, stderr, dry_run }`）、`pako.check_libs(paths)`、`pako.confirm(prompt, opts?)`、`pako.info/warn/error(msg)`、`pako.exists(path)`、`pako.home()`、`pako.env(key)`。
+
+临时或全局跳过钩子：传 `--no-hooks`、设 `PAKO_NO_HOOKS=1`，或在配置中设置 `hooks_enabled = false`。
 
 ## Shell 自动补全
 
-为你的 Shell 生成补全脚本：
+为你的 Shell 生成动态 Tab 补全脚本（支持官方库 / 已安装 / AUR 包名、本地 `.pkg.tar.*` 文件，以及 `pako hook run/check <TAB>` 的已注册钩子名与 `--event <TAB>` 事件名）：
 
 ```bash
 # Zsh
@@ -183,9 +231,18 @@ lang = "auto"
 
 # pacman 日志文件路径
 pacman_log = "/var/log/pacman.log"
+
+# 是否启用用户 Lua 钩子
+hooks_enabled = true
+
+# 最高优先级的钩子文件（默认：~/.config/pako/hooks.lua）
+# hooks_file = "~/.config/pako/hooks.lua"
+
+# 钩子脚本目录（默认：~/.config/pako/hooks）
+# hooks_dir = "~/.config/pako/hooks"
 ```
 
-优先级顺序为：命令行选项 > 环境变量（`PAKO_BACKEND`、`PAKO_LANG`、`PAKO_SUDO`）> 配置文件 > 默认值。
+优先级顺序为：命令行选项 > 环境变量（`PAKO_BACKEND`、`PAKO_LANG`、`PAKO_SUDO`、`PAKO_NO_HOOKS`、`PAKO_HOOKS_FILE`、`PAKO_HOOKS_DIR`）> 配置文件 > 默认值。
 
 ## 许可证
 
