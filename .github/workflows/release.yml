@@ -24,7 +24,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve release metadata
         id: meta
@@ -73,7 +73,7 @@ jobs:
           rm -rf "dist/${NAME}"
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-archive
           path: dist/*.tar.gz
@@ -85,7 +85,7 @@ jobs:
     container:
       image: archlinux:base-devel
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: binary-archive
           path: dist
@@ -133,7 +133,7 @@ jobs:
           cp "pkgbuild/pako-${VERSION}-1-x86_64.pkg.tar.zst" dist/
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pacman-package
           path: dist/*.pkg.tar.zst
@@ -143,12 +143,14 @@ jobs:
     needs: [build-binary, package-pacman]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
         with:
           name: binary-archive
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pacman-package
           path: dist
